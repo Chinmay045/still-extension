@@ -35,6 +35,9 @@ if (!session) {
     session = next;
     render();
   });
+  $('fs').addEventListener('click', toggleFullscreen);
+  window.addEventListener('resize', syncFullscreen);
+  syncFullscreen();
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') back(); });
 }
 
@@ -59,6 +62,28 @@ function render() {
   $('mute').setAttribute('aria-pressed', String(muted));
   $('mute').title = muted ? 'Unmute music' : 'Mute music';
   $('mute-l').textContent = muted ? 'Muted' : 'Sound on';
+}
+
+// Full screen is the window's state, set by Still (no user gesture needed), so it works the
+// same on Windows and macOS. The label follows the real state, also after F11 or the green
+// button on a Mac.
+async function syncFullscreen() {
+  let full = false;
+  try { full = (await chrome.windows.getCurrent()).state === 'fullscreen'; } catch (e) {}
+  // aria-pressed="true" means "not full screen": the button then offers to go back in.
+  $('fs').setAttribute('aria-pressed', String(!full));
+  $('fs').title = full ? 'Switch to a normal window' : 'Fill the whole screen';
+  $('fs-l').textContent = full ? 'Exit full screen' : 'Full screen';
+}
+
+async function toggleFullscreen() {
+  try {
+    const win = await chrome.windows.getCurrent();
+    await chrome.windows.update(win.id, { state: win.state === 'fullscreen' ? 'maximized' : 'fullscreen' });
+  } catch (e) {}
+  // macOS animates into its own Space, so check again once it settles.
+  syncFullscreen();
+  setTimeout(syncFullscreen, 800);
 }
 
 // A circle tab left open across an extension reload or update loses its link to

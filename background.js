@@ -265,10 +265,7 @@ async function startSession(cfg) {
 
   // Focus starts the timer at once; the circle opens alongside it to breathe with.
   const running = await beginWork();
-  if (settings.autoCircle || cfg.circle) {
-    const tab = await chrome.tabs.create({ url: 'focus.html' });
-    await chrome.storage.session.set({ circleTabId: tab.id });
-  }
+  if (settings.autoCircle || cfg.circle) await openCircleWindow();
   return running || session;
 }
 
@@ -288,6 +285,7 @@ async function beginWork(fromTabId) {
   if (fromTabId != null && !(await leaveTab(fromTabId))) {
     // Nothing to go back to: turn the circle tab into a fresh tab.
     await chrome.tabs.update(fromTabId, { url: 'chrome://newtab/' }).catch(() => {});
+    await unFullscreen(fromTabId);
   }
   return session;
 }
@@ -320,6 +318,7 @@ async function exitCircle(tabId) {
   await beginWork(); // a session from before the timer started on Focus
   if (tabId != null && !(await leaveTab(tabId))) {
     await chrome.tabs.update(tabId, { url: 'chrome://newtab/' }).catch(() => {});
+    await unFullscreen(tabId);
   }
   return { ok: true };
 }
@@ -377,9 +376,32 @@ async function openCircle() {
     await chrome.windows.update(open.windowId, { focused: true }).catch(() => {});
     return { ok: true };
   }
-  const tab = await chrome.tabs.create({ url: 'focus.html' });
-  await chrome.storage.session.set({ circleTabId: tab.id });
+  await openCircleWindow();
   return { ok: true };
+}
+
+// The focus circle gets a window of its own in full screen, so it covers the whole
+// monitor without touching the user's browser window. On macOS Chrome moves it to its
+// own Space; closing it returns to the previous one. If full screen is refused, fall
+// back to a normal tab.
+async function openCircleWindow() {
+  let tabId = null;
+  try {
+    const win = await chrome.windows.create({ url: 'focus.html', type: 'normal', state: 'fullscreen', focused: true });
+    tabId = win.tabs && win.tabs[0] ? win.tabs[0].id : null;
+  } catch (e) {}
+  if (tabId == null) tabId = (await chrome.tabs.create({ url: 'focus.html' })).id;
+  await chrome.storage.session.set({ circleTabId: tabId });
+  return tabId;
+}
+
+// A full screen window left on a new tab would trap the user; give it its normal size back.
+async function unFullscreen(tabId) {
+  try {
+    const tab = await chrome.tabs.get(tabId);
+    const win = await chrome.windows.get(tab.windowId);
+    if (win.state === 'fullscreen') await chrome.windows.update(win.id, { state: 'maximized' });
+  } catch (e) {}
 }
 
 async function setTheme(theme) {
